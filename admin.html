@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Panel - QR Print Shop</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen">
+
+  <!-- Login Modal -->
+  <div id="loginScreen" class="fixed inset-0 bg-blue-900/90 flex items-center justify-center p-4 z-50">
+    <div class="bg-white p-8 rounded-2xl max-w-sm w-full shadow-2xl space-y-4">
+      <h2 class="text-2xl font-bold text-blue-800 text-center">🔐 Admin Login</h2>
+      <input type="password" id="adminPass" placeholder="Enter Admin Password" class="w-full border p-3 rounded-xl" />
+      <button onclick="login()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl">Login</button>
+    </div>
+  </div>
+
+  <!-- Navbar -->
+  <nav class="bg-blue-800 text-white px-6 py-4 flex flex-wrap justify-between items-center gap-4 shadow">
+    <div class="flex items-center gap-3">
+      <h1 class="text-xl font-bold">🖨️ QR Print Shop — Admin</h1>
+      <span id="printerBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-red-500">HP Ink Tank 319: Offline</span>
+    </div>
+    <div class="flex gap-3">
+      <button onclick="downloadReport()" class="bg-white text-blue-800 px-4 py-2 rounded-lg text-sm font-bold">📥 Download Report (CSV)</button>
+      <a href="/" class="bg-blue-700 px-4 py-2 rounded-lg text-sm">Customer View</a>
+    </div>
+  </nav>
+
+  <main class="max-w-7xl mx-auto p-6 space-y-6">
+
+    <!-- Stats Cards -->
+    <div class="grid grid-cols-2 md:grid-cols-6 gap-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-blue-600">
+        <div class="text-xs text-slate-500">Total Orders</div>
+        <div id="statTotal" class="text-2xl font-bold">0</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-emerald-600">
+        <div class="text-xs text-slate-500">Today's Sales</div>
+        <div class="text-2xl font-bold">₹<span id="statToday">0</span></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-indigo-600">
+        <div class="text-xs text-slate-500">Online Paid</div>
+        <div class="text-2xl font-bold">₹<span id="statOnline">0</span></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-amber-500">
+        <div class="text-xs text-slate-500">Cash Paid</div>
+        <div class="text-2xl font-bold">₹<span id="statCash">0</span></div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-orange-500">
+        <div class="text-xs text-slate-500">Pending Print</div>
+        <div id="statPending" class="text-2xl font-bold">0</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border-l-4 border-teal-600">
+        <div class="text-xs text-slate-500">Completed</div>
+        <div id="statCompleted" class="text-2xl font-bold">0</div>
+      </div>
+    </div>
+
+    <!-- Price Manager -->
+    <div class="bg-white p-5 rounded-xl shadow-sm flex flex-wrap items-end gap-4">
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Black & White Price (₹/page)</label>
+        <input type="number" id="bwInput" class="border rounded-lg p-2.5 w-40 font-bold" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Colour Price (₹/page)</label>
+        <input type="number" id="colorInput" class="border rounded-lg p-2.5 w-40 font-bold" />
+      </div>
+      <button onclick="updatePrices()" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-2.5 rounded-lg">Save Prices</button>
+    </div>
+
+    <!-- Orders Table -->
+    <div class="bg-white rounded-xl shadow-sm overflow-x-auto">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-slate-800 text-white text-xs uppercase">
+          <tr>
+            <th class="p-3">Order ID</th>
+            <th class="p-3">Customer & File</th>
+            <th class="p-3">Details</th>
+            <th class="p-3">Amount</th>
+            <th class="p-3">Payment</th>
+            <th class="p-3">Print Status</th>
+            <th class="p-3">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="ordersTable" class="divide-y text-sm"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    let token = localStorage.getItem('adminToken') || '';
+    if (token) {
+      document.getElementById('loginScreen').classList.add('hidden');
+      loadDashboard();
+      setInterval(loadDashboard, 5000);
+    }
+
+    async function login() {
+      const password = document.getElementById('adminPass').value;
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error);
+      token = data.token;
+      localStorage.setItem('adminToken', token);
+      document.getElementById('loginScreen').classList.add('hidden');
+      loadDashboard();
+      setInterval(loadDashboard, 5000);
+    }
+
+    async function loadDashboard() {
+      const res = await fetch('/api/admin/dashboard', {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      if (res.status === 401 || res.status === 403) {
+        localStorage.removeItem('adminToken');
+        location.reload();
+        return;
+      }
+      const data = await res.json();
+
+      document.getElementById('statTotal').innerText = data.stats.total_orders;
+      document.getElementById('statToday').innerText = data.stats.today_sales;
+      document.getElementById('statOnline').innerText = data.stats.online_sales;
+      document.getElementById('statCash').innerText = data.stats.cash_sales;
+      document.getElementById('statPending').innerText = data.stats.pending_orders || 0;
+      document.getElementById('statCompleted').innerText = data.stats.completed_orders || 0;
+
+      if (!document.activeElement.id.includes('Input')) {
+        document.getElementById('bwInput').value = data.prices.bw_price;
+        document.getElementById('colorInput').value = data.prices.color_price;
+      }
+
+      const badge = document.getElementById('printerBadge');
+      if (data.printerOnline) {
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500 text-white';
+        badge.innerText = 'HP Ink Tank 319: Online';
+      } else {
+        badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-red-500 text-white';
+        badge.innerText = 'HP Ink Tank 319: Offline';
+      }
+
+      const tbody = document.getElementById('ordersTable');
+      tbody.innerHTML = data.orders.map(o => `
+        <tr class="hover:bg-slate-50">
+          <td class="p-3 font-bold text-blue-700">${o.order_id}</td>
+          <td class="p-3">
+            <div class="font-semibold">${o.customer_name}</div>
+            <button onclick="viewFile('${o.stored_file}')" class="text-xs text-blue-600 underline">${o.file_name}</button>
+          </td>
+          <td class="p-3">${o.color_mode} | ${o.pages}p × ${o.copies}c</td>
+          <td class="p-3 font-bold">₹${o.total_amount}</td>
+          <td class="p-3">
+            <span class="px-2 py-1 rounded text-xs font-bold ${o.payment_status === 'PAID' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">
+              ${o.payment_method} (${o.payment_status})
+            </span>
+          </td>
+          <td class="p-3 font-bold">${o.print_status}</td>
+          <td class="p-3 space-x-1">
+            ${o.payment_method === 'CASH' && o.payment_status !== 'PAID'
+              ? `<button onclick="authorizeCash('${o.order_id}')" class="bg-emerald-600 text-white px-2.5 py-1 rounded text-xs font-bold">Approve Cash (PIN)</button>`
+              : ''}
+            <button onclick="orderAction('${o.order_id}', 'RETRY')" class="bg-blue-600 text-white px-2.5 py-1 rounded text-xs">Retry</button>
+            <button onclick="orderAction('${o.order_id}', 'CANCEL')" class="bg-red-600 text-white px-2.5 py-1 rounded text-xs">Cancel</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function authorizeCash(orderId) {
+      const pin = prompt('कैश पेमेंट कन्फर्म करने के लिए Shopkeeper Admin PIN डालें:');
+      if (!pin) return;
+      const res = await fetch('/api/admin/authorize-cash', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ order_id: orderId, pin })
+      });
+      const data = await res.json();
+      if (!res.ok) alert(data.error);
+      else loadDashboard();
+    }
+
+    async function updatePrices() {
+      const bw_price = document.getElementById('bwInput').value;
+      const color_price = document.getElementById('colorInput').value;
+      await fetch('/api/admin/prices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ bw_price, color_price })
+      });
+      alert('Prices Updated!');
+      loadDashboard();
+    }
+
+    async function orderAction(orderId, action) {
+      await fetch('/api/admin/order-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ order_id: orderId, action })
+      });
+      loadDashboard();
+    }
+
+    async function viewFile(filename) {
+      const res = await fetch('/api/admin/file/' + filename, {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const blob = await res.blob();
+      window.open(URL.createObjectURL(blob), '_blank');
+    }
+
+    async function downloadReport() {
+      const res = await fetch('/api/admin/report', {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'qr-print-shop-report.csv';
+      a.click();
+    }
+  </script>
+</body>
+</html>
